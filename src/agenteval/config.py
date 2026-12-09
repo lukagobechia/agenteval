@@ -1,10 +1,14 @@
 from functools import lru_cache
+from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=PROJECT_ROOT / ".env", extra="ignore")
 
     openai_api_key: str = ""
     chat_model: str = "gpt-4.1-mini"
@@ -16,6 +20,12 @@ class Settings(BaseSettings):
     collection: str = "agenteval_docs"
     docs_dir: str = "docs"
 
+    @field_validator("docs_dir")
+    @classmethod
+    def _resolve_docs_dir(cls, v: str) -> str:
+        p = Path(v)
+        return str(p if p.is_absolute() else PROJECT_ROOT / p)
+
     tavily_api_key: str = ""
 
     langfuse_public_key: str = ""
@@ -26,7 +36,6 @@ class Settings(BaseSettings):
     top_k: int = 5
     eval_threshold: float = 0.75
 
-    # USD per 1M tokens, used for cost estimates. Check current OpenAI pricing.
     price_input_per_m: float = 0.40
     price_output_per_m: float = 1.60
 

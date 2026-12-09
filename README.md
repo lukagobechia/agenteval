@@ -44,15 +44,13 @@ flowchart LR
 
 CI runs offline unit tests on every PR. On `main` it also runs the full evaluation and **fails the build if the mean score drops below 0.75**.
 
-<!-- Paste your own results table here after running the eval -->
-
 ## Quick start
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev,tracing]"
 cp .env.example .env            # add OPENAI_API_KEY
-docker compose up -d qdrant     # or set QDRANT_URL=:memory:
+docker compose up -d            # Qdrant; or set QDRANT_URL=:memory:
 python -m agenteval.tools.ingest
 uvicorn agenteval.api:app --reload
 ```
