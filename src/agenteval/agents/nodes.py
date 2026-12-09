@@ -10,7 +10,6 @@ from agenteval.state import AgentState
 
 IDK = "I don't know based on the available sources."
 
-
 def format_evidence(evidence: list[dict]) -> str:
     if not evidence:
         return "(no evidence)"
@@ -37,6 +36,7 @@ def make_nodes(llm, tools: dict):
         model = llm.bind_tools(list(tools.values()))
         next_id = len(state.get("evidence", [])) + 1
         evidence, calls = [], []
+        seen = {(e["source"], e["content"]) for e in state.get("evidence", [])}
 
         for query in state.get("pending_queries", []):
             ai = model.invoke(
@@ -51,6 +51,10 @@ def make_nodes(llm, tools: dict):
                     continue
                 calls.append({"name": call["name"], "args": call["args"]})
                 for hit in tool.invoke(call["args"]):
+                    key = (hit["source"], hit["text"])
+                    if key in seen:
+                        continue
+                    seen.add(key)
                     evidence.append(
                         {"id": next_id, "tool": call["name"], "source": hit["source"], "content": hit["text"]}
                     )
