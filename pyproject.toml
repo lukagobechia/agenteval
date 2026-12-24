@@ -25,7 +25,8 @@ dependencies = [
 
 [project.optional-dependencies]
 tracing = ["langfuse>=2.50"]
-dev = ["pytest>=8.0"]
+mcp = ["mcp>=2.0"]
+dev = ["pytest>=8.0", "mcp>=2.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
