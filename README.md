@@ -50,11 +50,13 @@ flowchart LR
 
 CI runs offline unit tests on every PR. On `main` it also runs the full evaluation and **fails the build if the mean score drops below 0.75**.
 
-Results on `v1.jsonl` (14 questions, `gpt-4.1-mini` as both agent and judge, measured before conversation memory was added):
+Results on `v2.jsonl` (18 questions including 4 multi-turn follow-ups, `gpt-4.1-mini` as both agent and judge):
 
 | Faithfulness | Relevance | Correctness | Tool accuracy | Overall | Mean latency | Total cost |
 |---|---|---|---|---|---|---|
-| 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 6.74 s | $0.0207 |
+| 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 11.19 s | $0.0287 |
+
+Latency was measured with four questions running concurrently. Cost covers the agent's scored answers, not the judge calls or the unscored earlier turns.
 
 The test set is small and the judge is the same model as the agent, so treat this as a regression baseline rather than a benchmark.
 
