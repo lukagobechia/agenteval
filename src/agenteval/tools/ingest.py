@@ -14,7 +14,7 @@ def get_qdrant_client(settings: Settings | None = None) -> QdrantClient:
     s = settings or get_settings()
     if s.qdrant_url == ":memory:":
         return QdrantClient(location=":memory:")
-    return QdrantClient(url=s.qdrant_url)
+    return QdrantClient(url=s.qdrant_url, api_key=s.qdrant_api_key or None)
 
 
 def load_documents(docs_dir: str) -> list[tuple[str, str]]:

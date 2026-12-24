@@ -6,7 +6,6 @@ from agenteval.config import Settings, get_settings
 
 
 class UsageTracker(BaseCallbackHandler):
-
     def __init__(self, settings: Settings | None = None):
         s = settings or get_settings()
         self.price_in = s.price_input_per_m
@@ -43,12 +42,12 @@ def get_langfuse_handler(settings: Settings | None = None):
     os.environ.setdefault("LANGFUSE_PUBLIC_KEY", s.langfuse_public_key)
     os.environ.setdefault("LANGFUSE_SECRET_KEY", s.langfuse_secret_key)
     os.environ.setdefault("LANGFUSE_HOST", s.langfuse_host)
-    try:  # Langfuse SDK v3
+    try:
         from langfuse.langchain import CallbackHandler
 
         return CallbackHandler()
     except ImportError:
-        try:  # Langfuse SDK v2
+        try:
             from langfuse.callback import CallbackHandler
 
             return CallbackHandler(
@@ -59,9 +58,16 @@ def get_langfuse_handler(settings: Settings | None = None):
 
 
 def run_config(thread_id: str, settings: Settings | None = None) -> tuple[dict, UsageTracker]:
-    tracker = UsageTracker(settings)
+    s = settings or get_settings()
+    tracker = UsageTracker(s)
     callbacks = [tracker]
-    handler = get_langfuse_handler(settings)
+    handler = get_langfuse_handler(s)
     if handler is not None:
         callbacks.append(handler)
-    return {"configurable": {"thread_id": thread_id}, "callbacks": callbacks}, tracker
+    version = getattr(s, "app_version", "dev")
+    return {
+        "configurable": {"thread_id": thread_id},
+        "callbacks": callbacks,
+        "metadata": {"app_version": version, "chat_model": s.chat_model, "thread_id": thread_id},
+        "tags": [f"version:{version}", f"model:{s.chat_model}"],
+    }, tracker

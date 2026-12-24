@@ -1,12 +1,14 @@
 import json
-import uuid
+import time
+from collections.abc import Callable
 from pathlib import Path
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from agenteval.observability import run_config
+from agenteval.ops.security import rate_limited
 
 router = APIRouter()
 DEMO_PAGE = Path(__file__).parent / "static" / "demo.html"
@@ -46,8 +48,9 @@ def summarize_update(node: str, update: dict) -> dict:
     return update
 
 
-def stream_events(graph, question: str, config: dict, tracker):
+def stream_events(graph, question: str, config: dict, tracker, on_done: Callable | None = None):
     yield sse("start", {"thread_id": config["configurable"]["thread_id"]})
+    start = time.perf_counter()
     try:
         for mode, chunk in graph.stream(
             {"question": question, "require_human": False},
@@ -66,27 +69,35 @@ def stream_events(graph, question: str, config: dict, tracker):
         return
 
     state = graph.get_state(config).values
+    usage = tracker.summary()
+    interaction_id = on_done(state, time.perf_counter() - start, usage) if on_done else None
     yield sse(
         "done",
         {
             "status": "blocked" if state.get("blocked") else "done",
             "thread_id": config["configurable"]["thread_id"],
+            "interaction_id": interaction_id,
             "answer": state.get("final_answer", ""),
             "sources": sorted({e["source"] for e in state.get("evidence", [])}),
             "tool_calls": state.get("tool_calls", []),
             "revisions": state.get("revisions", 0),
-            "usage": tracker.summary(),
+            "usage": usage,
         },
     )
 
 
 @router.post("/ask/stream")
-def ask_stream(body: StreamRequest, request: Request) -> StreamingResponse:
-    from agenteval.api import start_turn
+def ask_stream(body: StreamRequest, request: Request, _client: str = Depends(rate_limited)) -> StreamingResponse:
+    from agenteval.api import app_settings_for, record_interaction, start_turn
 
-    config, tracker = run_config(start_turn(request.app.state.graph, body.thread_id))
+    thread_id = start_turn(request.app.state.graph, body.thread_id)
+    config, tracker = run_config(thread_id, app_settings_for(request.app))
+
+    def on_done(state: dict, latency_s: float, usage: dict) -> int:
+        return record_interaction(request.app, state, thread_id, latency_s, usage)
+
     return StreamingResponse(
-        stream_events(request.app.state.graph, body.question, config, tracker),
+        stream_events(request.app.state.graph, body.question, config, tracker, on_done),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

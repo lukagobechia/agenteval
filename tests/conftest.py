@@ -64,3 +64,20 @@ def fake_tools():
         return [{"source": "rag_basics.md", "text": f"Evidence about {query}."}]
 
     return {"search_docs": StructuredTool.from_function(search_docs)}
+
+
+@pytest.fixture(autouse=True)
+def isolated_app():
+    from agenteval.api import app
+    from agenteval.config import Settings
+    from agenteval.ops.security import RateLimiter
+    from agenteval.ops.store import OpsStore
+
+    app.state.settings = Settings(_env_file=None, api_keys="", admin_api_key="", ops_db=":memory:",
+                                  app_version="test", langfuse_public_key="", langfuse_secret_key="")
+    app.state.ops = OpsStore(":memory:")
+    app.state.rate_limiter = RateLimiter()
+    app.state.judge_llm = None
+    yield app
+    app.state.settings = None
+    app.state.ops = None

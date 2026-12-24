@@ -17,6 +17,9 @@
   button:disabled { opacity:.5; cursor:default; }
   button.secondary { background:#fff; color:var(--ink); border:1px solid var(--line); }
   #conv { color:var(--muted); font-size:13px; margin:-12px 0 16px; }
+  #key { flex:0 0 170px; }
+  #fb { margin-top:12px; display:none; gap:8px; align-items:center; color:var(--muted); font-size:13px; }
+  #fb button { padding:6px 10px; font-size:15px; }
   .grid { display:grid; grid-template-columns: 300px 1fr; gap:16px; }
   @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
   .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
@@ -40,6 +43,7 @@
 
   <form id="form">
     <input id="q" value="Compare dense and sparse retrieval" autocomplete="off" required maxlength="2000">
+    <input id="key" type="password" placeholder="API key (if required)" autocomplete="off">
     <button id="go" type="submit">Ask</button>
     <button id="reset" type="button" class="secondary">New conversation</button>
   </form>
@@ -47,7 +51,11 @@
 
   <div class="grid">
     <section class="card"><h2>Agent steps</h2><ol id="steps"></ol></section>
-    <section class="card"><h2>Answer</h2><div id="answer"></div><div id="meta"></div></section>
+    <section class="card"><h2>Answer</h2><div id="answer"></div><div id="meta"></div>
+      <div id="fb">Was this helpful?
+        <button type="button" class="secondary" data-score="1" aria-label="Helpful">👍</button>
+        <button type="button" class="secondary" data-score="-1" aria-label="Not helpful">👎</button>
+        <span id="fbmsg"></span></div></section>
   </div>
 </main>
 
@@ -55,6 +63,12 @@
 const $ = (id) => document.getElementById(id);
 const ICON = { guard: "🛡️", planner: "🧭", researcher: "🔎", writer: "✍️", critic: "🧐", human_review: "✅", save_turn: "💾" };
 let threadId = null;
+let interactionId = null;
+function headers() {
+  const h = { "Content-Type": "application/json" };
+  if ($("key").value) h["X-API-Key"] = $("key").value;
+  return h;
+}
 let turns = 0;
 
 function addStep(node, text, cls = "") {
@@ -106,14 +120,17 @@ $("form").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("steps").innerHTML = ""; $("answer").textContent = ""; $("meta").textContent = "";
   $("go").disabled = true;
+  $("fb").style.display = "none"; $("fbmsg").textContent = "";
   let newDraft = true;
 
   try {
     const res = await fetch("/ask/stream", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: headers(),
       body: JSON.stringify({ question: $("q").value, thread_id: threadId }),
     });
+    if (res.status === 401) throw new Error("This server needs an API key: enter it next to the Ask button.");
+    if (res.status === 429) throw new Error("Rate limit reached. Wait a minute and try again.");
     if (!res.ok) throw new Error("HTTP " + res.status);
 
     await readEvents(res, (event, data) => {
@@ -128,6 +145,8 @@ $("form").addEventListener("submit", async (e) => {
         $("answer").textContent += data.text;
       } else if (event === "done") {
         threadId = data.thread_id;
+        interactionId = data.interaction_id;
+        if (interactionId != null) $("fb").style.display = "flex";
         turns += 1;
         $("conv").textContent = `Conversation ${threadId.slice(0, 8)} · ${turns} question${turns > 1 ? "s" : ""} · follow-ups will remember this context`;
         $("answer").classList.remove("typing");
@@ -145,6 +164,14 @@ $("form").addEventListener("submit", async (e) => {
     $("go").disabled = false;
   }
 });
+document.querySelectorAll("#fb button").forEach((btn) => btn.addEventListener("click", async () => {
+  const res = await fetch("/feedback", {
+    method: "POST", headers: headers(),
+    body: JSON.stringify({ interaction_id: interactionId, score: Number(btn.dataset.score) }),
+  });
+  $("fbmsg").textContent = res.ok ? "Thanks! Feedback recorded." : "Could not record feedback (HTTP " + res.status + ").";
+}));
+
 $("reset").addEventListener("click", () => {
   threadId = null; turns = 0;
   $("steps").innerHTML = ""; $("answer").textContent = ""; $("meta").textContent = "";

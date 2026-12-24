@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     embedding_dim: int = 1536
 
     qdrant_url: str = "http://localhost:6333"
+    qdrant_api_key: str = ""
     collection: str = "agenteval_docs"
     docs_dir: str = "docs"
 
@@ -37,6 +38,14 @@ class Settings(BaseSettings):
     checkpoint_db: str = ""
     top_k: int = 5
     eval_threshold: float = 0.75
+
+    app_version: str = "dev"
+    api_keys: str = ""
+    admin_api_key: str = ""
+    rate_limit_per_minute: int = 30
+    ops_db: str = "data/ops.sqlite"
+    online_eval_threshold: float = 0.7
+    alert_webhook_url: str = ""
 
     price_input_per_m: float = 0.40
     price_output_per_m: float = 1.60
