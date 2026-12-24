@@ -12,6 +12,7 @@ from agenteval.streaming import router as stream_router
 class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     require_approval: bool = False
+    thread_id: str | None = Field(default=None, description="Send the thread_id from an earlier answer to ask a follow-up")
 
 
 class ReviewRequest(BaseModel):
@@ -32,6 +33,15 @@ app = FastAPI(title="AgentEval", version="0.1.0", lifespan=lifespan)
 app.include_router(stream_router)
 
 
+def start_turn(graph, thread_id: str | None) -> str:
+    if thread_id is None:
+        return uuid.uuid4().hex
+    snapshot = graph.get_state({"configurable": {"thread_id": thread_id}})
+    if snapshot.next:
+        raise HTTPException(409, "This conversation has an answer waiting for review. Call /review first.")
+    return thread_id
+
+
 def _response(state: dict, thread_id: str, usage: dict) -> dict:
     interrupts = state.get("__interrupt__")
     if interrupts:
@@ -40,6 +50,7 @@ def _response(state: dict, thread_id: str, usage: dict) -> dict:
         "status": "blocked" if state.get("blocked") else "done",
         "thread_id": thread_id,
         "answer": state.get("final_answer", ""),
+        "standalone_question": state.get("standalone_question", ""),
         "sources": sorted({e["source"] for e in state.get("evidence", [])}),
         "tool_calls": state.get("tool_calls", []),
         "revisions": state.get("revisions", 0),
@@ -54,7 +65,7 @@ def health() -> dict:
 
 @app.post("/ask")
 def ask(body: AskRequest, request: Request) -> dict:
-    thread_id = uuid.uuid4().hex
+    thread_id = start_turn(request.app.state.graph, body.thread_id)
     config, tracker = run_config(thread_id)
     state = request.app.state.graph.invoke(
         {"question": body.question, "require_human": body.require_approval}, config
@@ -70,3 +81,11 @@ def review(thread_id: str, body: ReviewRequest, request: Request) -> dict:
         raise HTTPException(404, "No answer is waiting for review on this thread.")
     state = graph.invoke(Command(resume=body.model_dump()), config)
     return _response(state, thread_id, tracker.summary())
+
+
+@app.get("/threads/{thread_id}/history")
+def history(thread_id: str, request: Request) -> dict:
+    state = request.app.state.graph.get_state({"configurable": {"thread_id": thread_id}}).values
+    if not state:
+        raise HTTPException(404, "Unknown thread.")
+    return {"thread_id": thread_id, "history": state.get("history", [])}

@@ -15,6 +15,8 @@
   input { flex:1; padding:11px 14px; border:1px solid var(--line); border-radius:8px; font:inherit; background:#fff; }
   button { padding:11px 18px; border:0; border-radius:8px; background:var(--accent); color:#fff; font:inherit; cursor:pointer; }
   button:disabled { opacity:.5; cursor:default; }
+  button.secondary { background:#fff; color:var(--ink); border:1px solid var(--line); }
+  #conv { color:var(--muted); font-size:13px; margin:-12px 0 16px; }
   .grid { display:grid; grid-template-columns: 300px 1fr; gap:16px; }
   @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
   .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
@@ -39,7 +41,9 @@
   <form id="form">
     <input id="q" value="Compare dense and sparse retrieval" autocomplete="off" required maxlength="2000">
     <button id="go" type="submit">Ask</button>
+    <button id="reset" type="button" class="secondary">New conversation</button>
   </form>
+  <p id="conv">New conversation. Ask a question, then ask a follow-up like "why is that?"</p>
 
   <div class="grid">
     <section class="card"><h2>Agent steps</h2><ol id="steps"></ol></section>
@@ -49,7 +53,9 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const ICON = { guard: "🛡️", planner: "🧭", researcher: "🔎", writer: "✍️", critic: "🧐", human_review: "✅" };
+const ICON = { guard: "🛡️", planner: "🧭", researcher: "🔎", writer: "✍️", critic: "🧐", human_review: "✅", save_turn: "💾" };
+let threadId = null;
+let turns = 0;
 
 function addStep(node, text, cls = "") {
   const li = document.createElement("li");
@@ -61,12 +67,15 @@ function addStep(node, text, cls = "") {
 function describe(step) {
   switch (step.node) {
     case "guard":      return step.blocked ? ["Blocked: " + (step.final_answer || ""), "bad"] : ["Input passed the guardrail", "ok"];
-    case "planner":    return [step.queries.length + " queries: " + step.queries.join(" · ")];
+    case "planner":    return [(step.standalone_question && step.standalone_question !== $("q").value
+                                  ? "Understood as: " + step.standalone_question + " — " : "") +
+                               step.queries.length + " queries: " + step.queries.join(" · ")];
     case "researcher": return [step.tool_calls.length + " tool calls, " + step.new_evidence + " new chunks" +
                                (step.sources.length ? " from " + step.sources.join(", ") : "")];
     case "writer":     return ["Draft written (" + step.draft.split(/\s+/).length + " words)"];
     case "critic":     return step.approved ? ["Approved", "ok"] : ["Revision requested: " + step.issues, "warn"];
     case "human_review": return ["Final answer ready", "ok"];
+    case "save_turn":  return ["Saved to conversation memory"];
     default:           return [JSON.stringify(step)];
   }
 }
@@ -103,7 +112,7 @@ $("form").addEventListener("submit", async (e) => {
     const res = await fetch("/ask/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question: $("q").value }),
+      body: JSON.stringify({ question: $("q").value, thread_id: threadId }),
     });
     if (!res.ok) throw new Error("HTTP " + res.status);
 
@@ -118,6 +127,9 @@ $("form").addEventListener("submit", async (e) => {
         $("answer").classList.add("typing");
         $("answer").textContent += data.text;
       } else if (event === "done") {
+        threadId = data.thread_id;
+        turns += 1;
+        $("conv").textContent = `Conversation ${threadId.slice(0, 8)} · ${turns} question${turns > 1 ? "s" : ""} · follow-ups will remember this context`;
         $("answer").classList.remove("typing");
         $("answer").textContent = data.answer;
         const u = data.usage || {};
@@ -132,6 +144,11 @@ $("form").addEventListener("submit", async (e) => {
   } finally {
     $("go").disabled = false;
   }
+});
+$("reset").addEventListener("click", () => {
+  threadId = null; turns = 0;
+  $("steps").innerHTML = ""; $("answer").textContent = ""; $("meta").textContent = "";
+  $("conv").textContent = "New conversation. Ask a question, then ask a follow-up like \"why is that?\"";
 });
 </script>
 </body>

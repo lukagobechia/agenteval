@@ -14,6 +14,7 @@ DEMO_PAGE = Path(__file__).parent / "static" / "demo.html"
 
 class StreamRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
+    thread_id: str | None = None
 
 
 def sse(event: str, data: dict) -> str:
@@ -22,7 +23,7 @@ def sse(event: str, data: dict) -> str:
 
 def summarize_update(node: str, update: dict) -> dict:
     if node == "planner":
-        return {"queries": update.get("plan", [])}
+        return {"standalone_question": update.get("standalone_question", ""), "queries": update.get("plan", [])}
     if node == "researcher":
         evidence = update.get("evidence", [])
         return {
@@ -30,6 +31,8 @@ def summarize_update(node: str, update: dict) -> dict:
             "new_evidence": len(evidence),
             "sources": sorted({e["source"] for e in evidence}),
         }
+    if node == "save_turn":
+        return {}
     if node == "writer":
         return {"draft": update.get("draft", "")}
     if node == "critic":
@@ -38,6 +41,8 @@ def summarize_update(node: str, update: dict) -> dict:
             "issues": update.get("critique", ""),
             "revisions": update.get("revisions"),
         }
+    if node == "guard":
+        return {"blocked": update.get("blocked", False), "final_answer": update.get("final_answer", "")}
     return update
 
 
@@ -65,6 +70,7 @@ def stream_events(graph, question: str, config: dict, tracker):
         "done",
         {
             "status": "blocked" if state.get("blocked") else "done",
+            "thread_id": config["configurable"]["thread_id"],
             "answer": state.get("final_answer", ""),
             "sources": sorted({e["source"] for e in state.get("evidence", [])}),
             "tool_calls": state.get("tool_calls", []),
@@ -76,7 +82,9 @@ def stream_events(graph, question: str, config: dict, tracker):
 
 @router.post("/ask/stream")
 def ask_stream(body: StreamRequest, request: Request) -> StreamingResponse:
-    config, tracker = run_config(uuid.uuid4().hex)
+    from agenteval.api import start_turn
+
+    config, tracker = run_config(start_turn(request.app.state.graph, body.thread_id))
     return StreamingResponse(
         stream_events(request.app.state.graph, body.question, config, tracker),
         media_type="text/event-stream",

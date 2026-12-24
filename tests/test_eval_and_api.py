@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from agenteval.agents.graph import build_graph
@@ -16,12 +17,14 @@ def test_tool_call_accuracy():
     assert tool_call_accuracy([], []) == 1.0
 
 
-def test_dataset_is_valid():
-    items = load_dataset("eval_data/v1.jsonl")
+@pytest.mark.parametrize("path", ["eval_data/v1.jsonl", "eval_data/v2.jsonl"])
+def test_dataset_is_valid(path):
+    items = load_dataset(path)
     assert len(items) >= 10
     assert len({i["id"] for i in items}) == len(items)
     for item in items:
         assert {"id", "question", "reference", "expected_tools"} <= item.keys()
+        assert isinstance(item.get("history_questions", []), list)
 
 
 def test_api_ask_and_review(fake_tools):
@@ -46,3 +49,33 @@ def test_api_ask_and_review(fake_tools):
     assert r.json()["answer"] == "Draft for review"
 
     assert client.post("/review/unknown", json={"approved": True}).status_code == 404
+
+
+def test_multi_turn_eval_item_asks_earlier_questions_first(fake_tools):
+    from conftest import _Runnable
+    from agenteval.eval.judges import Judgement
+    from agenteval.eval.run import evaluate_item
+
+    llm = FakeLLM(
+        plans=[Plan(standalone_question="What is RRF?", queries=["rrf"]),
+               Plan(standalone_question="What k does RRF use?", queries=["rrf k"])],
+        critiques=[Critique(approved=True), Critique(approved=True)],
+        drafts=["RRF fuses rankings [1].", "k is 60 [1]."],
+    )
+    seen_questions = []
+
+    class Judge:
+        def with_structured_output(self, schema, **kwargs):
+            def grade(messages):
+                seen_questions.append(messages[-1].content)
+                return Judgement(reasoning="ok", score=1.0)
+            return _Runnable(grade)
+
+    item = {"id": "m01", "category": "multi-turn", "history_questions": ["What is RRF?"],
+            "question": "What k does it use?", "reference": "60", "expected_tools": ["search_docs"]}
+    row = evaluate_item(build_graph(llm, fake_tools), Judge(), item)
+
+    assert row["answer"] == "k is 60 [1]."
+    assert row["standalone_question"] == "What k does RRF use?"
+    assert row["tool_calls"] == [{"name": "search_docs", "args": {"query": "rrf k"}}]
+    assert any("Earlier questions" in q for q in seen_questions)

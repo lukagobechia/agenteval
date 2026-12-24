@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     langfuse_host: str = "https://cloud.langfuse.com"
 
     max_revisions: int = 2
+    checkpoint_db: str = ""
     top_k: int = 5
     eval_threshold: float = 0.75
 

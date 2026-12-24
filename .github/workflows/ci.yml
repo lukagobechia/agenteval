@@ -44,7 +44,7 @@ jobs:
         run: python -m agenteval.tools.ingest
       - name: Run evaluation (fails the build below threshold)
         if: steps.key.outputs.present == 'true'
-        run: python -m agenteval.eval.run --dataset eval_data/v1.jsonl --threshold 0.75
+        run: python -m agenteval.eval.run --dataset eval_data/v2.jsonl --threshold 0.75
       - name: Upload results
         if: always() && steps.key.outputs.present == 'true'
         uses: actions/upload-artifact@v4

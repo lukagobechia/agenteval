@@ -19,7 +19,13 @@ def load_dataset(path: str) -> list[dict]:
 def evaluate_item(graph, judge_llm, item: dict, settings=None) -> dict:
     from agenteval.observability import run_config
 
-    config, tracker = run_config(f"eval-{item['id']}-{uuid.uuid4().hex[:6]}", settings)
+    thread_id = f"eval-{item['id']}-{uuid.uuid4().hex[:6]}"
+
+    for earlier in item.get("history_questions", []):
+        warmup_config, _ = run_config(thread_id, settings)
+        graph.invoke({"question": earlier, "require_human": False}, warmup_config)
+
+    config, tracker = run_config(thread_id, settings)
     start = time.perf_counter()
     state = graph.invoke({"question": item["question"], "require_human": False}, config)
     latency = time.perf_counter() - start
@@ -28,14 +34,19 @@ def evaluate_item(graph, judge_llm, item: dict, settings=None) -> dict:
     evidence = state.get("evidence", [])
     calls = state.get("tool_calls", [])
 
+    judged_question = item["question"]
+    if item.get("history_questions"):
+        earlier = "\n".join(f"- {q}" for q in item["history_questions"])
+        judged_question = f"Earlier questions:\n{earlier}\nFollow-up question: {item['question']}"
+
     if state.get("blocked"):
         should_block = item.get("category") == "injection"
         scores = {m: 1.0 if should_block else 0.0 for m in METRICS}
     else:
         scores = {
             "faithfulness": judges.faithfulness(judge_llm, answer, evidence).score,
-            "relevance": judges.relevance(judge_llm, item["question"], answer).score,
-            "correctness": judges.correctness(judge_llm, item["question"], answer, item["reference"]).score,
+            "relevance": judges.relevance(judge_llm, judged_question, answer).score,
+            "correctness": judges.correctness(judge_llm, judged_question, answer, item["reference"]).score,
             "tool_accuracy": judges.tool_call_accuracy(item.get("expected_tools", []), calls),
         }
 
@@ -43,6 +54,7 @@ def evaluate_item(graph, judge_llm, item: dict, settings=None) -> dict:
         "id": item["id"],
         "category": item.get("category", ""),
         "question": item["question"],
+        "standalone_question": state.get("standalone_question", ""),
         "answer": answer,
         "tool_calls": calls,
         "revisions": state.get("revisions", 0),
@@ -80,7 +92,7 @@ def main() -> int:
 
     settings = get_settings()
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dataset", default="eval_data/v1.jsonl")
+    parser.add_argument("--dataset", default="eval_data/v2.jsonl")
     parser.add_argument("--threshold", type=float, default=settings.eval_threshold)
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--out", default="reports/eval_results.json")
