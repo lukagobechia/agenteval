@@ -1,0 +1,12 @@
+.git
+.venv
+.env
+.idea
+.github
+data
+reports
+qdrant_storage
+tests
+**/__pycache__
+**/*.egg-info
+.pytest_cache
