@@ -1,0 +1,27 @@
+name: Online evaluation
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  online-eval:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      URL: ${{ vars.PROD_URL }}
+      ADMIN: ${{ secrets.PROD_ADMIN_KEY }}
+    steps:
+      - name: Wake the service (free hosts sleep when idle)
+        run: |
+          for i in $(seq 1 12); do curl -fsS "$URL/health" && exit 0; sleep 10; done; exit 1
+
+      - name: Start online evaluation
+        run: |
+          curl -fsS -X POST "$URL/admin/online-eval?sample=25" -H "X-API-Key: $ADMIN"
+
+      - name: Wait for the judges, then show metrics
+        run: |
+          sleep 120
+          curl -fsS "$URL/admin/metrics?hours=24" -H "X-API-Key: $ADMIN" | python3 -m json.tool
