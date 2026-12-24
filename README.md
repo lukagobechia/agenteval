@@ -4,6 +4,10 @@
 
 A **multi-agent research assistant** built with LangGraph, plus an **automated evaluation harness** that scores every answer and blocks regressions in CI.
 
+## Demo
+
+![Live demo page showing each agent step and the cited answer](assets/demo.png)
+
 ## Architecture
 
 ```mermaid
