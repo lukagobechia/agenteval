@@ -30,6 +30,7 @@ flowchart LR
 | **Human review** | Optional LangGraph `interrupt`: approve or edit the draft via the API |
 | **Guardrails** | Blocks prompt injection; retrieved text is treated as data |
 | **Observability** | Token, cost and latency per request; full traces in Langfuse |
+| **Live streaming** | `/ask/stream` sends each agent step and the answer token by token (SSE); demo page at `/demo` |
 
 ## Evaluation
 

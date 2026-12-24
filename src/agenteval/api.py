@@ -6,6 +6,7 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field
 
 from agenteval.observability import run_config
+from agenteval.streaming import router as stream_router
 
 
 class AskRequest(BaseModel):
@@ -28,6 +29,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="AgentEval", version="0.1.0", lifespan=lifespan)
+app.include_router(stream_router)
 
 
 def _response(state: dict, thread_id: str, usage: dict) -> dict:

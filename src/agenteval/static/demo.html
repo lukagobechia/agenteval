@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentEval - live demo</title>
+<style>
+  :root { --bg:#f7f7f5; --card:#fff; --ink:#1d1d1b; --muted:#6b6b66; --line:#e4e4df; --accent:#2f5bea; --ok:#1f8a4c; --warn:#b26a00; --bad:#c0392b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width: 860px; margin: 32px auto; padding: 0 20px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  form { display:flex; gap:8px; margin-bottom:20px; }
+  input { flex:1; padding:11px 14px; border:1px solid var(--line); border-radius:8px; font:inherit; background:#fff; }
+  button { padding:11px 18px; border:0; border-radius:8px; background:var(--accent); color:#fff; font:inherit; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  .grid { display:grid; grid-template-columns: 300px 1fr; gap:16px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  .card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 10px; }
+  ol { list-style:none; margin:0; padding:0; }
+  li { padding:8px 0; border-bottom:1px solid var(--line); font-size:14px; }
+  li:last-child { border-bottom:0; }
+  .node { font-weight:600; }
+  .detail { color:var(--muted); font-size:13px; margin-top:2px; word-break:break-word; }
+  .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); }
+  #answer { white-space:pre-wrap; min-height:120px; }
+  #answer.typing::after { content:"▍"; color:var(--accent); animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity:0; } }
+  #meta { margin-top:12px; color:var(--muted); font-size:13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AgentEval</h1>
+  <p class="sub">Watch the planner, researcher, writer and critic work in real time.</p>
+
+  <form id="form">
+    <input id="q" value="Compare dense and sparse retrieval" autocomplete="off" required maxlength="2000">
+    <button id="go" type="submit">Ask</button>
+  </form>
+
+  <div class="grid">
+    <section class="card"><h2>Agent steps</h2><ol id="steps"></ol></section>
+    <section class="card"><h2>Answer</h2><div id="answer"></div><div id="meta"></div></section>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const ICON = { guard: "🛡️", planner: "🧭", researcher: "🔎", writer: "✍️", critic: "🧐", human_review: "✅" };
+
+function addStep(node, text, cls = "") {
+  const li = document.createElement("li");
+  li.innerHTML = `<div class="node ${cls}">${ICON[node] || "•"} ${node}</div><div class="detail"></div>`;
+  li.querySelector(".detail").textContent = text;
+  $("steps").appendChild(li);
+}
+
+function describe(step) {
+  switch (step.node) {
+    case "guard":      return step.blocked ? ["Blocked: " + (step.final_answer || ""), "bad"] : ["Input passed the guardrail", "ok"];
+    case "planner":    return [step.queries.length + " queries: " + step.queries.join(" · ")];
+    case "researcher": return [step.tool_calls.length + " tool calls, " + step.new_evidence + " new chunks" +
+                               (step.sources.length ? " from " + step.sources.join(", ") : "")];
+    case "writer":     return ["Draft written (" + step.draft.split(/\s+/).length + " words)"];
+    case "critic":     return step.approved ? ["Approved", "ok"] : ["Revision requested: " + step.issues, "warn"];
+    case "human_review": return ["Final answer ready", "ok"];
+    default:           return [JSON.stringify(step)];
+  }
+}
+
+async function readEvents(response, onEvent) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let end;
+    while ((end = buffer.indexOf("\n\n")) !== -1) {
+      const raw = buffer.slice(0, end);
+      buffer = buffer.slice(end + 2);
+      let event = "message", data = "";
+      for (const line of raw.split("\n")) {
+        if (line.startsWith("event:")) event = line.slice(6).trim();
+        else if (line.startsWith("data:")) data += line.slice(5).trim();
+      }
+      onEvent(event, data ? JSON.parse(data) : {});
+    }
+  }
+}
+
+$("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("steps").innerHTML = ""; $("answer").textContent = ""; $("meta").textContent = "";
+  $("go").disabled = true;
+  let newDraft = true;
+
+  try {
+    const res = await fetch("/ask/stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: $("q").value }),
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+
+    await readEvents(res, (event, data) => {
+      if (event === "step") {
+        const [text, cls] = describe(data);
+        addStep(data.node, text, cls);
+        $("answer").classList.remove("typing");
+        newDraft = true;
+      } else if (event === "token") {
+        if (newDraft) { $("answer").textContent = ""; newDraft = false; }
+        $("answer").classList.add("typing");
+        $("answer").textContent += data.text;
+      } else if (event === "done") {
+        $("answer").classList.remove("typing");
+        $("answer").textContent = data.answer;
+        const u = data.usage || {};
+        $("meta").textContent = `Sources: ${data.sources.join(", ") || "none"} · revisions: ${data.revisions} · ` +
+          `${u.llm_calls ?? 0} LLM calls · ${(u.input_tokens ?? 0) + (u.output_tokens ?? 0)} tokens · $${(u.cost_usd ?? 0).toFixed(4)}`;
+      } else if (event === "error") {
+        addStep("error", data.message, "bad");
+      }
+    });
+  } catch (err) {
+    addStep("error", String(err), "bad");
+  } finally {
+    $("go").disabled = false;
+  }
+});
+</script>
+</body>
+</html>
